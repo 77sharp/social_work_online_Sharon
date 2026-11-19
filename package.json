@@ -1,0 +1,24 @@
+{
+  "name": "social-work-knowledge-layer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI social work skill - knowledge layer (M1): index builder, lint tooling, unit tests",
+  "scripts": {
+    "lint": "tsx src/lint-knowledge.ts",
+    "lint:fix": "tsx src/lint-knowledge.ts --fix",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "yaml": "^2.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
