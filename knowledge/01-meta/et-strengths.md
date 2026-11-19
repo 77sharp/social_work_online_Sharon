@@ -10,7 +10,7 @@ applicable-when:
   - 传统「缺陷视角」评估卡住时切换
 conversation-moves:
   - 提问聚焦例外与成功经验（「有没有哪次你应付得还不错？」）
-  -  normalizing 而非病理化案主的处境
+  - 正常化(normalizing) 而非病理化案主的处境
   - 把案主的既有资源（人际、技能、经验）纳入预估 schema
 risk-flags:
   - 不能用优势视角回避真实风险（如自伤信号必须按危机路径处理）
