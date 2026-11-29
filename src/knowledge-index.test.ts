@@ -1,6 +1,6 @@
 /**
  * Unit tests for the knowledge index builder.
- * Runs against the real `knowledge/` directory (31 cards).
+ * Runs against the real `knowledge/` directory (32 cards).
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,8 +18,8 @@ const KNOWLEDGE_DIR = resolve(REPO_ROOT, 'knowledge');
 const index = buildIndex(KNOWLEDGE_DIR);
 
 describe('buildIndex', () => {
-  it('indexes all 31 cards of the real knowledge base', () => {
-    expect(index.size).toBe(31);
+  it('indexes all 32 cards of the real knowledge base', () => {
+    expect(index.size).toBe(32);
   });
 
   it('keeps ids unique', () => {

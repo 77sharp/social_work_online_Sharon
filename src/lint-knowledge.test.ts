@@ -213,13 +213,12 @@ describe('lint on the real knowledge base', () => {
 
   it('reports zero violations', () => {
     expect(report.errors).toEqual([]);
-    expect(report.fileCount).toBe(31);
+    expect(report.fileCount).toBe(32);
   });
 
-  it('reports the registered known gap as an advisory note only', () => {
+  it('reports no KF006 notes (known gap cw-reminiscence has been filled)', () => {
     const note = report.notes.find((finding) => finding.rule === 'KF006');
-    expect(note?.message).toContain('cw-reminiscence');
-    expect(note?.severity).toBe('note');
+    expect(note).toBeUndefined();
   });
 
   it('reports band boundaries that only touch as notes, not errors', () => {
@@ -232,7 +231,7 @@ describe('lint on the real knowledge base', () => {
 describe('known gap registry', () => {
   it('loads the repository registry', () => {
     const config = loadLintConfig();
-    expect(config.knownGaps.some((gap) => gap.target === 'cw-reminiscence')).toBe(true);
+    expect(Array.isArray(config.knownGaps)).toBe(true);
   });
 
   it('downgrades a registered dangling link to a note', () => {

@@ -1,10 +1,4 @@
 {
   "_comment": "Known-gap registry for the knowledge layer linter. Entries here are FORWARD REFERENCES to theory cards that are planned but not yet written. A dangling theory-link that matches a registry entry is reported as an informational NOTE (stdout) instead of a KF006 error; any dangling link NOT listed here is a KF006 error and fails the lint. Remove an entry as soon as the target card is committed.",
-  "knownGaps": [
-    {
-      "from": "age-elderly",
-      "target": "cw-reminiscence",
-      "reason": "生命叙事/怀旧疗法（reminiscence）卡尚未撰写，属知识库 r5 计划内；补卡后请删除本条登记。"
-    }
-  ]
+  "knownGaps": []
 }
