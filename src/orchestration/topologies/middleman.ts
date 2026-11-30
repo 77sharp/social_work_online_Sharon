@@ -45,6 +45,14 @@ export interface MiddlemanOptions {
    * Without the consent the topology refuses to start.
    */
   consented?: boolean;
+  /**
+   * M4: a dynamic consent source. When it is given, the topology checks
+   * the consent at *every* routing — a withdrawn consent stops the
+   * topology immediately, not only at the moment it was built.
+   */
+  consent?: { verify(clientId: string, purpose: 'worker-review'): boolean };
+  /** The client the dynamic consent belongs to. */
+  clientId?: string;
 }
 
 /** The middleman topology. */
@@ -61,10 +69,14 @@ export class Middleman implements Topology {
 
   private readonly extractor: Extractor | undefined;
   private readonly consented: boolean;
+  private readonly consent: MiddlemanOptions['consent'];
+  private readonly clientId: string | undefined;
 
   constructor(options: MiddlemanOptions = {}) {
     this.extractor = options.extractor;
     this.consented = options.consented ?? false;
+    this.consent = options.consent;
+    this.clientId = options.clientId;
   }
 
   /**
@@ -74,7 +86,7 @@ export class Middleman implements Topology {
    * consent gate of eth-informed-consent.
    */
   route(message: CandidateMessage): PendingReview {
-    if (!this.consented) {
+    if (!this.hasConsent()) {
       throw new Error(
         '中间人模式未启动：缺少案主对「社工审改」的知情同意记录（eth-informed-consent）',
       );
@@ -86,6 +98,19 @@ export class Middleman implements Topology {
     };
     this.queue.push(pending);
     return pending;
+  }
+
+  /**
+   * Whether the middleman may run.
+   *
+   * With a dynamic consent source the check happens on every routing, so a
+   * withdrawn consent stops the topology at once.
+   */
+  private hasConsent(): boolean {
+    if (this.consent && this.clientId) {
+      return this.consent.verify(this.clientId, 'worker-review');
+    }
+    return this.consented;
   }
 
   /**

@@ -27,6 +27,7 @@ import { CrisisEscalator, type EscalationRecord } from './crisis-escalator.js';
 import { DirectOneOnOne } from './topologies/direct-1on1.js';
 import { FamilyChannel } from './topologies/family-channel.js';
 import { Middleman } from './topologies/middleman.js';
+import { PeerAvatar } from './topologies/peer-avatar.js';
 import {
   TopologyRefusal,
   type PendingReview,
@@ -206,4 +207,4 @@ export function isPending(
   return 'reviewView' in result;
 }
 
-export { DirectOneOnOne, FamilyChannel, Middleman };
+export { DirectOneOnOne, FamilyChannel, Middleman, PeerAvatar };

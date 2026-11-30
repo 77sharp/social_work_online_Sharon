@@ -27,6 +27,13 @@ export {
   type RoutingOutcome,
 } from './orchestrator.js';
 
+export {
+  createTopologies,
+  TOPOLOGY_IDS,
+  type TopologyId,
+  type TopologyRegistryOptions,
+} from './topology-registry.js';
+
 export { DirectOneOnOne } from './topologies/direct-1on1.js';
 export { Middleman, type MiddlemanOptions } from './topologies/middleman.js';
 export {
@@ -37,6 +44,36 @@ export {
   type FamilyCrisisNotice,
   type FamilyMessage,
 } from './topologies/family-channel.js';
+
+export {
+  AVATAR_FALLBACK,
+  AVATAR_FALLBACK_NO_ADVICE,
+  ADVICE_PATTERNS,
+  avatarDisclosure,
+  claimsHuman,
+  containsAdvice,
+  HUMAN_CLAIM_PATTERNS,
+  MAX_REGENERATIONS,
+  PeerAvatar,
+  ScriptedAvatarAdapter,
+  type AvatarTurn,
+  type PeerAvatarOptions,
+} from './topologies/peer-avatar.js';
+
+export {
+  ageOf,
+  assertPersonaClean,
+  avatarSystemPrompt,
+  avatarVisiblePaths,
+  AVATAR_CONTEXT_PATHS,
+  AVATAR_FORBIDDEN_DIMENSIONS,
+  AVATAR_ROLE_BOUNDARY,
+  buildAvatarPersona,
+  DEFAULT_AVATAR_NAME,
+  languageCardFor,
+  type AvatarPersona,
+  type AvatarPersonaOptions,
+} from './topologies/avatar-persona.js';
 
 export {
   buildFamilyBriefing,
