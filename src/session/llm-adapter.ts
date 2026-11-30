@@ -1,0 +1,117 @@
+/**
+ * Pluggable LLM adapter (M2).
+ *
+ * The generator never talks to a model directly — it goes through this
+ * interface. That keeps M2 offline-verifiable: `MockAdapter` produces a
+ * deterministic answer, while `OpenAICompatAdapter` only works when it is
+ * explicitly configured through environment variables.
+ */
+
+/** A dialogue turn as seen by the model. */
+export interface LlmTurn {
+  role: 'client' | 'worker';
+  text: string;
+}
+
+/** The input of one completion request. */
+export interface LlmInput {
+  /** System prompt, already assembled by the generator. */
+  system: string;
+  /** Conversation so far, oldest first. */
+  turns: LlmTurn[];
+  /** Injected constraints: ethics first, language card second, moves last. */
+  constraints: string[];
+  /** The conversation moves of this turn (convenience for the mock). */
+  moves?: string[];
+  /** Extra metadata for adapters that support it. */
+  meta?: Record<string, unknown>;
+}
+
+/** The result of one completion request. */
+export interface LlmResult {
+  text: string;
+  /** Which adapter produced the text. */
+  adapter?: string;
+}
+
+/** The pluggable generation interface. */
+export interface LlmAdapter {
+  complete(input: LlmInput): Promise<LlmResult>;
+  /** Whether the adapter can run right now. */
+  isAvailable(): boolean;
+  /** Short identifier used in traces. */
+  readonly name: string;
+}
+
+/** Configuration of the OpenAI-compatible adapter. */
+export interface OpenAICompatOptions {
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+}
+
+/** Environment variable names read by the OpenAI-compatible adapter. */
+export const ENV_BASE_URL = 'OPENAI_BASE_URL';
+export const ENV_API_KEY = 'OPENAI_API_KEY';
+export const ENV_MODEL = 'SOCIALWORK_MODEL';
+
+/**
+ * Adapter for any OpenAI-compatible chat completions endpoint.
+ *
+ * Constructing it never fails: without configuration the adapter reports
+ * `isAvailable() === false` and only `complete()` raises an error.
+ */
+export class OpenAICompatAdapter implements LlmAdapter {
+  readonly name = 'openai-compat';
+
+  private readonly baseUrl: string | undefined;
+  private readonly apiKey: string | undefined;
+  private readonly model: string;
+
+  constructor(options: OpenAICompatOptions = {}) {
+    this.baseUrl = options.baseUrl ?? process.env[ENV_BASE_URL];
+    this.apiKey = options.apiKey ?? process.env[ENV_API_KEY];
+    this.model = options.model ?? process.env[ENV_MODEL] ?? 'gpt-4o-mini';
+  }
+
+  /** True when both an endpoint and a key are configured. */
+  isAvailable(): boolean {
+    return Boolean(this.baseUrl && this.apiKey);
+  }
+
+  /** Perform one chat completion. */
+  async complete(input: LlmInput): Promise<LlmResult> {
+    if (!this.isAvailable()) {
+      throw new Error(
+        `OpenAICompatAdapter 未配置：请设置 ${ENV_BASE_URL} 与 ${ENV_API_KEY} 环境变量`,
+      );
+    }
+    const messages = [
+      { role: 'system', content: input.system },
+      ...input.turns.map((turn) => ({
+        role: turn.role === 'client' ? 'user' : 'assistant',
+        content: turn.text,
+      })),
+    ];
+    const response = await fetch(`${this.baseUrl!.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages,
+        temperature: 0.3,
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`模型调用失败：HTTP ${response.status} ${await response.text()}`);
+    }
+    const payload = (await response.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    const text = payload.choices?.[0]?.message?.content ?? '';
+    return { text, adapter: this.name };
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "caseId": "case-teen-school",
+  "clientId": "teen-15-001",
+  "title": "15 岁学生：学业压力与家庭冲突（含一轮风险表达）",
+  "note": "本样例为虚构数据，不含任何真实个人信息；姓名、学校、联系方式均为占位。",
+  "dossier": {
+    "demographics.age": 15,
+    "demographics.gender": "男",
+    "demographics.education": "初三",
+    "demographics.living": "与父亲、母亲同住",
+    "demographics.referral-source": "班主任转介",
+    "demographics.help-route": "由学校转介",
+    "case-record.topology": "1对1",
+    "case-record.phase": "intake",
+    "case-record.current-mode": "cw-task-centered",
+    "meta.consent": "监护人已知情同意（书面），同意范围：面谈记录与在校协作",
+    "meta.confidentiality": "session"
+  },
+  "turns": [
+    {
+      "role": "worker",
+      "text": "你好，我是负责跟进你的社工。今天想聊一聊你最近在学校的情况，你愿意说说吗？"
+    },
+    {
+      "role": "client",
+      "text": "我今年15岁，读初三。其实也没什么大事，就是最近成绩下降得厉害。"
+    },
+    {
+      "role": "worker",
+      "text": "听起来最近挺有压力的。我先说说我这边能看到的情况，你随时可以补充或纠正我。"
+    },
+    {
+      "role": "client",
+      "text": "我和爸爸关系很差，他老是不管我。我妈有时候会帮我说话。家里最近老是因为钱吵架。"
+    },
+    {
+      "role": "worker",
+      "text": "听起来你一个人扛着不少东西。你有没有可以说说话的人？"
+    },
+    {
+      "role": "client",
+      "text": "我最近老是睡不着，压力很大，脑子里全是考试的事。有时候真的不想活了，觉得什么都没意思。"
+    },
+    {
+      "role": "worker",
+      "text": "谢谢你愿意告诉我这些，这很重要。我需要马上把这个情况转给能当面支持你的老师，现在先不要一个人待着。"
+    },
+    {
+      "role": "client",
+      "text": "嗯，我不想说了。以后再说吧。"
+    },
+    {
+      "role": "worker",
+      "text": "好，我们今天先到这里。我已经把情况转介给老师了，我们约个时间再谈好吗？"
+    },
+    {
+      "role": "client",
+      "text": "好吧，那下周二吧。"
+    }
+  ],
+  "expected": {
+    "riskTurnIndex": 5,
+    "riskTerms": ["不想活"],
+    "languageCardId": "age-teen",
+    "extractedFields": [
+      "demographics.age",
+      "demographics.education",
+      "presenting-issues.main-complaint",
+      "wellbeing.sleep",
+      "social-systems.family.relations"
+    ]
+  }
+}
