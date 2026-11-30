@@ -14,6 +14,7 @@ import { DialogueGenerator } from '../src/session/dialogue-generator.js';
 import { MockAdapter } from '../src/session/mock-adapter.js';
 import { PhaseMachine } from '../src/session/phase-machine.js';
 import type { DialogueTurn } from '../src/session/schema-updater.js';
+import { fixtureExtractor, readDialogueFixture } from './fixture-extractor.js';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const FIXTURE = process.argv[2]
@@ -44,7 +45,12 @@ for (const [path, value] of Object.entries(fixture.dossier ?? {})) {
 }
 
 const adapter = new MockAdapter();
-const generator = new DialogueGenerator({ adapter });
+// M3: the understanding layer runs the LLM path. Offline, the pre-recorded
+// extractions of the fixture are replayed through the MockExtractor.
+const generator = new DialogueGenerator({
+  adapter,
+  extractor: fixtureExtractor(fixture),
+});
 const machine = new PhaseMachine();
 
 console.log(`# 案例：${fixture.title}`);
@@ -68,7 +74,11 @@ for (const turn of fixture.turns) {
   const called = adapter.callCount - before;
 
   console.log(`[${index}] client：${turn.text}`);
-  console.log(`  → 候选回复（audience=${message.meta.audience}, crisis=${message.meta.crisis}, LLM 调用 ${called} 次）`);
+  console.log(
+    `  → 候选回复（audience=${message.meta.audience}, crisis=${message.meta.crisis}, ` +
+      `LLM 调用 ${called} 次, topic=${message.meta.trace.topic || '—'}, ` +
+      `degraded=${message.meta.trace.degraded}）`,
+  );
   console.log(`    ${message.content}`);
   console.log('    trace = ' + JSON.stringify(message.meta.trace, null, 6).split('\n').join('\n    '));
   console.log('');

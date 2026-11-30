@@ -23,6 +23,8 @@ export interface LlmInput {
   constraints: string[];
   /** The conversation moves of this turn (convenience for the mock). */
   moves?: string[];
+  /** The response format requested from the endpoint (M3). */
+  responseFormat?: ResponseFormat;
   /** Extra metadata for adapters that support it. */
   meta?: Record<string, unknown>;
 }
@@ -33,6 +35,17 @@ export interface LlmResult {
   /** Which adapter produced the text. */
   adapter?: string;
 }
+
+/**
+ * The response format requested from the endpoint.
+ *
+ * `json` asks for a JSON object; `json_schema` additionally pins the shape.
+ * M3 uses it for the structured extraction call.
+ */
+export type ResponseFormat =
+  | { type: 'text' }
+  | { type: 'json' }
+  | { type: 'json_schema'; jsonSchema: Record<string, unknown> };
 
 /** The pluggable generation interface. */
 export interface LlmAdapter {
@@ -54,6 +67,22 @@ export interface OpenAICompatOptions {
 export const ENV_BASE_URL = 'OPENAI_BASE_URL';
 export const ENV_API_KEY = 'OPENAI_API_KEY';
 export const ENV_MODEL = 'SOCIALWORK_MODEL';
+
+/** Translate the response format into the API wire format. */
+export function toApiResponseFormat(format: ResponseFormat): Record<string, unknown> {
+  if (format.type === 'json') return { type: 'json_object' };
+  if (format.type === 'json_schema') {
+    return {
+      type: 'json_schema',
+      json_schema: {
+        name: 'structured_output',
+        strict: true,
+        schema: format.jsonSchema,
+      },
+    };
+  }
+  return { type: 'text' };
+}
 
 /**
  * Adapter for any OpenAI-compatible chat completions endpoint.
@@ -103,6 +132,7 @@ export class OpenAICompatAdapter implements LlmAdapter {
         model: this.model,
         messages,
         temperature: 0.3,
+        ...(input.responseFormat ? { response_format: toApiResponseFormat(input.responseFormat) } : {}),
       }),
     });
     if (!response.ok) {

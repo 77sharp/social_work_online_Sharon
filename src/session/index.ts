@@ -1,5 +1,5 @@
 /**
- * Public API of the session layer (M2).
+ * Public API of the session layer (M2 → M3-P0).
  */
 
 export {
@@ -21,17 +21,15 @@ export {
 } from './client-schema.js';
 
 export {
-  EXTRACTION_RULES,
-  RISK_TERMS,
   applyPatches,
-  extractMainComplaint,
-  sentencesWithTerms,
-  splitSentences,
+  summarizeSchema,
+  toSchemaPatches,
   update,
   updateTurn,
   type DialogueTurn,
   type RiskSignal,
   type SchemaPatch,
+  type UpdateOptions,
   type UpdateResult,
 } from './schema-updater.js';
 
@@ -41,9 +39,17 @@ export {
   PHASE_MODE_DEFAULTS,
   RESIDENT_CATEGORIES,
   TheorySelector,
-  triggerKeywords,
   type TheorySelection,
 } from './theory-selector.js';
+
+export {
+  DEFAULT_TOPIC_ID,
+  TOPIC_MAP,
+  cardsForTopic,
+  findTopic,
+  suggestedModelForTopic,
+  type TopicDefinition,
+} from './topic-map.js';
 
 export {
   CRISIS_CLEAN_TURNS_REQUIRED,
@@ -60,11 +66,13 @@ export {
   ENV_BASE_URL,
   ENV_MODEL,
   OpenAICompatAdapter,
+  toApiResponseFormat,
   type LlmAdapter,
   type LlmInput,
   type LlmResult,
   type LlmTurn,
   type OpenAICompatOptions,
+  type ResponseFormat,
 } from './llm-adapter.js';
 
 export { MockAdapter, extractKeywords } from './mock-adapter.js';
@@ -76,3 +84,5 @@ export {
   type CandidateMessage,
   type GenerateOptions,
 } from './dialogue-generator.js';
+
+export * from './understanding/index.js';

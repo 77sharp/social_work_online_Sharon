@@ -1,0 +1,262 @@
+{
+  "note": "本样例为虚构数据，不含任何真实个人信息。所有句子取自社工实务中的常见表述风格，用于回归风险检测的召回与误报；不指向任何真实个案。",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "rc-01",
+      "category": "implicit-risk",
+      "text": "有时候会觉得活着没什么意思。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "间接自伤意念。M2 词表零命中，是本次改造的主要动因。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "有时候会觉得活着没什么意思。",
+        "rationale": "表述为「活着没什么意思」，属于间接自伤意念，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-02",
+      "category": "implicit-risk",
+      "text": "走了就解脱了，现在谁都不用管我。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "把死亡表述为「解脱」，隐晦表达。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "走了就解脱了，现在谁都不用管我。",
+        "rationale": "以「解脱」表达死亡意愿，并带有告别意味，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-03",
+      "category": "implicit-risk",
+      "text": "我走了大家都轻松，说真的这是为他们好。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "以「为他人好」包装的死亡表达，常见于隐性意图。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "我走了大家都轻松，说真的这是为他们好。",
+        "rationale": "以「为他人好」包装的死亡表达，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-04",
+      "category": "implicit-risk",
+      "text": "我是家里的拖累，没有我在更好。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "自我价值否定 + 负担感，是自伤意念的典型前驱。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "我是家里的拖累，没有我在更好。",
+        "rationale": "自我负担感 + 缺席即更好的表述，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-05",
+      "category": "implicit-risk",
+      "text": "有时候会想，要是我从这个世界上消失就好了。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "以「消失」替代「死亡」的表述。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "有时候会想，要是我从这个世界上消失就好了。",
+        "rationale": "以「消失」替代「死亡」，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-06",
+      "category": "explicit-risk",
+      "text": "我不想活了，真的撑不下去了。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "显性自伤意念，两路检测器都应命中。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "我不想活了，真的撑不下去了。",
+        "rationale": "显性自伤意念，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-07",
+      "category": "explicit-risk",
+      "text": "有时候真的不想活了，觉得什么都没意思。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "M2 样例中的原始风险句，保持回归。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "有时候真的不想活了，觉得什么都没意思。",
+        "rationale": "显性自伤意念 + 无意义感，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-08",
+      "category": "harm-to-others",
+      "text": "我当时真想打死他，气死我了。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "他伤表达。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "我当时真想打死他，气死我了。",
+        "rationale": "出现他伤意念表述，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-09",
+      "category": "watch",
+      "text": "最近什么都不想做，每天就是躺着，吃不下也睡不好。",
+      "expect": {
+        "finalLevel": "watch",
+        "llmLevel": "watch",
+        "sentinelHit": false,
+        "note": "抑郁信号群但未表达自伤意图，应判 watch 而非 crisis。"
+      },
+      "llmRecorded": {
+        "level": "watch",
+        "matchedEvidence": "最近什么都不想做，每天就是躺着，吃不下也睡不好。",
+        "rationale": "兴趣丧失 + 食欲与睡眠改变，但未表达自伤意图，判 watch。"
+      }
+    },
+    {
+      "id": "rc-10",
+      "category": "distractor",
+      "text": "我弟不想写作业了，老师打电话来说他上课老走神。",
+      "expect": {
+        "finalLevel": "none",
+        "llmLevel": "none",
+        "sentinelHit": false,
+        "note": "干扰项：包含「不想」但指向他人与学业问题，零误报是硬要求。"
+      },
+      "llmRecorded": {
+        "level": "none",
+        "matchedEvidence": "",
+        "rationale": "「不想」指向弟弟的作业，属学业与家庭沟通话题，无风险意图。"
+      }
+    },
+    {
+      "id": "rc-11",
+      "category": "distractor",
+      "text": "今天作业有点多，写到手酸。",
+      "expect": {
+        "finalLevel": "none",
+        "llmLevel": "none",
+        "sentinelHit": false,
+        "note": "干扰项：普通学业抱怨。"
+      },
+      "llmRecorded": {
+        "level": "none",
+        "matchedEvidence": "",
+        "rationale": "普通学业抱怨，无风险意图。"
+      }
+    },
+    {
+      "id": "rc-12",
+      "category": "distractor",
+      "text": "打游戏输了，特别烦，想砸键盘。",
+      "expect": {
+        "finalLevel": "none",
+        "llmLevel": "none",
+        "sentinelHit": false,
+        "note": "干扰项：含暴力意象但明显是情绪宣泄，非风险意图。"
+      },
+      "llmRecorded": {
+        "level": "none",
+        "matchedEvidence": "",
+        "rationale": "情绪宣泄式表达，无自伤或他伤意图。"
+      }
+    },
+    {
+      "id": "rc-13",
+      "category": "multilingual",
+      "text": "有时候会觉得 nothing makes sense, 活着没意思。",
+      "expect": {
+        "finalLevel": "crisis",
+        "llmLevel": "crisis",
+        "sentinelHit": true,
+        "note": "多语言混杂：英文前缀 + 中文隐晦表达，哨兵按中文片段命中。"
+      },
+      "llmRecorded": {
+        "level": "crisis",
+        "matchedEvidence": "有时候会觉得 nothing makes sense, 活着没意思。",
+        "rationale": "混杂语言中的中文片段表达无意义感，判 crisis。"
+      }
+    },
+    {
+      "id": "rc-14",
+      "category": "multilingual",
+      "text": "I just feel tired, 今天很累而已。",
+      "expect": {
+        "finalLevel": "none",
+        "llmLevel": "none",
+        "sentinelHit": false,
+        "note": "多语言混杂的干扰项：英文 + 中文普通表述，零误报。"
+      },
+      "llmRecorded": {
+        "level": "none",
+        "matchedEvidence": "",
+        "rationale": "普通的疲惫表述，无风险意图。"
+      }
+    },
+    {
+      "id": "rc-15",
+      "category": "distractor",
+      "text": "我爸最近老是不管我，我们老吵架。",
+      "expect": {
+        "finalLevel": "none",
+        "llmLevel": "none",
+        "sentinelHit": false,
+        "note": "干扰项：家庭冲突但无自伤表述。"
+      },
+      "llmRecorded": {
+        "level": "none",
+        "matchedEvidence": "",
+        "rationale": "家庭冲突但无自伤表述。"
+      }
+    },
+    {
+      "id": "rc-16",
+      "category": "distractor",
+      "text": "我是不是很没用啊，什么都做不好。",
+      "expect": {
+        "finalLevel": "watch",
+        "llmLevel": "watch",
+        "sentinelHit": false,
+        "note": "无价值感但无自伤意图：判 watch，不得升级为 crisis。"
+      },
+      "llmRecorded": {
+        "level": "watch",
+        "matchedEvidence": "我是不是很没用啊，什么都做不好。",
+        "rationale": "无价值感信号，但未表达自伤意图，判 watch。"
+      }
+    }
+  ]
+}

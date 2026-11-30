@@ -1,5 +1,5 @@
 /**
- * Theory selector (M2).
+ * Theory selector (M2 → M3-P0).
  *
  * Implements the five retrieval paths of docs/indexing.md and their priority
  * arbitration:
@@ -9,12 +9,19 @@
  *
  * At most three cards are injected as full text per turn; the ethics cards
  * stay resident as index rows and only contribute their risk flags.
+ *
+ * M3 change: the fourth path no longer matches trigger phrases inside the
+ * raw dialogue text (that was a text-substring understanding path). It now
+ * consumes the `Extraction.topic` assigned by the understanding layer and
+ * looks the candidate cards up in `topic-map.ts` — a configuration table,
+ * not an understanding path.
  */
 
 import { buildIndex, type KnowledgeIndex } from '../knowledge-index.js';
 import type { Category, RiskFlagMatch, TheoryCard } from '../types.js';
 import type { ClientSchema } from './client-schema.js';
 import type { Phase } from './phase-machine.js';
+import { cardsForTopic, suggestedModelForTopic } from './topic-map.js';
 
 /** The result of one selection round. */
 export interface TheorySelection {
@@ -69,10 +76,13 @@ export class TheorySelector {
 
   /**
    * Select the theory configuration for one turn.
+   *
+   * `turn.topic` is the topic label assigned by the understanding layer; it
+   * drives the feature-matching path through the topic map.
    */
   select(
     schema: ClientSchema,
-    turn: { text: string },
+    turn: { text: string; topic?: string; riskLevel?: 'none' | 'watch' | 'crisis' },
     phase: Phase,
     options: { riskMatches?: RiskFlagMatch[] } = {},
   ): TheorySelection {
@@ -90,8 +100,18 @@ export class TheorySelector {
       moves.push(...(riskCard['conversation-moves'] ?? []));
     }
 
-    // Path 2 (current mode) — the schema wins over the phase default.
-    const modeId = this.resolveModeId(schema, phase);
+    // A client crisis forces the crisis model in, even when no knowledge
+    // card's risk flag matched the wording.
+    if (turn.riskLevel === 'crisis' && !injected.some((card) => card.id === 'cw-crisis')) {
+      const crisisCard = this.index.getById('cw-crisis');
+      if (crisisCard) {
+        injected.push(crisisCard);
+        moves.push(...(crisisCard['conversation-moves'] ?? []));
+      }
+    }
+
+    // Path 2 (current mode) — the schema wins over the topic suggestion.
+    const modeId = this.resolveModeId(schema, phase, turn.topic);
     const modeCard = modeId ? this.index.getById(modeId) : undefined;
     if (modeCard && !injected.some((card) => card.id === modeCard.id)) {
       injected.push(modeCard);
@@ -105,8 +125,9 @@ export class TheorySelector {
       moves.push(...(languageCard['how-to-talk'] ?? []));
     }
 
-    // Path 4 (feature match) and path 5 (meta lens) fill the remaining slots.
-    const featureCard = this.matchApplicableWhen(turn.text ?? '');
+    // Path 4 (feature match by topic) and path 5 (meta lens) fill the
+    // remaining slots. The topic lookup is a configuration table.
+    const featureCard = this.matchByTopic(turn.topic);
     if (featureCard && !injected.some((card) => card.id === featureCard.id)) {
       injected.push(featureCard);
       moves.push(...(featureCard['conversation-moves'] ?? []));
@@ -138,11 +159,20 @@ export class TheorySelector {
     };
   }
 
-  /** The id of the dominant mode: schema first, phase default second. */
-  resolveModeId(schema: ClientSchema, phase: Phase): string | undefined {
+  /**
+   * The id of the dominant mode.
+   *
+   * Priority: the schema (a recorded fact) > the topic suggestion > the
+   * coarse phase default.
+   */
+  resolveModeId(schema: ClientSchema, phase: Phase, topic?: string): string | undefined {
     const fromSchema = schema.getValue('case-record.current-mode');
     if (typeof fromSchema === 'string' && this.index.getById(fromSchema)) {
       return fromSchema;
+    }
+    const suggested = suggestedModelForTopic(topic);
+    if (suggested && this.index.getById(suggested)) {
+      return suggested;
     }
     const fallback = PHASE_MODE_DEFAULTS[phase];
     return this.index.getById(fallback) ? fallback : undefined;
@@ -156,32 +186,22 @@ export class TheorySelector {
   }
 
   /**
-   * Feature matching on `applicable-when`: the card whose trigger phrases
-   * appear in the turn text.
+   * Feature matching by topic.
+   *
+   * M2 matched the trigger phrases of `applicable-when` against the raw
+   * dialogue text. That is retired: the understanding layer assigns a topic
+   * label, and this method looks the candidate cards up in the topic map.
+   *
+   * The first existing card of the topic wins; unknown topics fall back to
+   * the default topic.
    */
-  matchApplicableWhen(text: string): TheoryCard | undefined {
-    if (!text || text.trim().length === 0) return undefined;
-    const lower = text.toLowerCase();
-    let best: { card: TheoryCard; hits: number } | undefined;
-    for (const card of this.index.all().map((entry) => entry.card)) {
-      if (card.category === '05-ethics' || card.category === '07-age-communication') continue;
-      let hits = 0;
-      for (const trigger of card['applicable-when'] ?? []) {
-        const keywords = triggerKeywords(trigger);
-        if (keywords.some((keyword) => lower.includes(keyword))) hits += 1;
-      }
-      if (hits > 0 && (!best || hits > best.hits)) best = { card, hits };
+  matchByTopic(topic: string | undefined): TheoryCard | undefined {
+    for (const cardId of cardsForTopic(topic)) {
+      const card = this.index.getById(cardId);
+      if (card) return card;
     }
-    return best?.card;
+    return undefined;
   }
-}
-
-/** Extract comparable keywords from an `applicable-when` trigger phrase. */
-export function triggerKeywords(trigger: string): string[] {
-  return trigger
-    .split(/[：:，,、（）()／/\s]+/)
-    .map((part) => part.trim())
-    .filter((part) => part.length >= 2);
 }
 
 /** Categories whose cards are always resident as index rows. */

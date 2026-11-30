@@ -1,16 +1,19 @@
 /**
- * Dialogue generator (M2) — the closed loop.
+ * Dialogue generator (M2 → M3-P0) — the closed loop.
  *
  * Order of operations:
- *   schema updater -> risk check -> phase machine -> theory selector ->
- *   adapter.complete -> CandidateMessage
+ *   understanding layer (LLM + sentinel + dual insurance)
+ *     -> phase machine -> theory selector -> adapter.complete -> CandidateMessage
  *
  * Red lines:
  *  - when a risk signal is detected the turn is answered with the fixed
  *    crisis text and the LLM adapter is NOT called at all;
- *  - the audience is always `client` in M2 (routing belongs to M3);
+ *  - the audience is always `client` in M2 (routing belongs to M3-P1);
  *  - the trace records which schema fields moved, which theories were used
- *    and which moves were applied, so a reply can be replayed afterwards.
+ *    and which moves were applied, so a reply can be replayed afterwards;
+ *  - M3: the trace also records `degraded` — when the LLM understanding
+ *    path could not be used and only the sentinel ran, the miss risk of the
+ *    turn is higher and the reader has to know it.
  */
 
 import type { TheoryCard } from '../types.js';
@@ -18,7 +21,13 @@ import { ClientSchema } from './client-schema.js';
 import type { LlmAdapter, LlmInput } from './llm-adapter.js';
 import { MockAdapter } from './mock-adapter.js';
 import { PhaseMachine, type Phase, type PhaseTransition } from './phase-machine.js';
-import { applyPatches, updateTurn, type DialogueTurn, type RiskSignal } from './schema-updater.js';
+import {
+  applyPatches,
+  updateTurn,
+  type DialogueTurn,
+  type RiskSignal,
+} from './schema-updater.js';
+import type { Extractor } from './understanding/types.js';
 import { TheorySelector, type TheorySelection } from './theory-selector.js';
 
 /** The deliverable of one turn. */
@@ -40,6 +49,18 @@ export interface CandidateMessage {
       ethicalIds?: string[];
       /** Risk signals detected in this turn. */
       risks?: RiskSignal[];
+      /**
+       * M3: true when the LLM understanding path was unavailable, timed out
+       * or invalid, so only the sentinel ran. The miss risk of this turn is
+       * higher — the degradation must stay visible in the trace.
+       */
+      degraded?: boolean;
+      /** M3: the topic the understanding layer assigned to this turn. */
+      topic?: string;
+      /** M3: which detector(s) raised the risk. */
+      riskMatchedBy?: string;
+      /** M3: the audit trail of the understanding layer. */
+      understandingEvents?: { type: string; at: string; detail: string }[];
     };
     audience: 'client' | 'supervisor' | 'group';
     crisis: boolean;
@@ -51,6 +72,11 @@ export interface GenerateOptions {
   adapter?: LlmAdapter;
   selector?: TheorySelector;
   phaseMachine?: PhaseMachine;
+  /**
+   * M3: the understanding extractor. Defaults to the LLM extractor; without
+   * a configured endpoint the layer degrades to the sentinel alone.
+   */
+  extractor?: Extractor;
   /** Phase requested by the caller (e.g. from the case record). */
   requestedPhase?: Phase;
   /** Explicit client confirmation — required to close a case. */
@@ -105,10 +131,14 @@ export function buildSystemPrompt(selection: TheorySelection, index: { getById(i
 export class DialogueGenerator {
   private readonly adapter: LlmAdapter;
   private readonly selector: TheorySelector;
+  private readonly extractor: Extractor | undefined;
 
-  constructor(options: { adapter?: LlmAdapter; selector?: TheorySelector } = {}) {
+  constructor(
+    options: { adapter?: LlmAdapter; selector?: TheorySelector; extractor?: Extractor } = {},
+  ) {
     this.adapter = options.adapter ?? new MockAdapter();
     this.selector = options.selector ?? new TheorySelector();
+    this.extractor = options.extractor;
   }
 
   /**
@@ -123,10 +153,19 @@ export class DialogueGenerator {
     const lastClient = [...dialogueHistory].reverse().find((turn) => turn.role === 'client');
     const turnText = lastClient?.text ?? '';
 
-    // 1) schema update
-    const { patches, risks } = lastClient
-      ? updateTurn(lastClient, schema)
-      : { patches: [], risks: [] };
+    // 1) understanding layer — LLM extraction plus the sentinel, arbitrated
+    //    by the dual insurance. The arbitration decides whether this turn is
+    //    a crisis turn; the LLM is never asked to make that call alone.
+    const understanding = lastClient
+      ? await updateTurn(lastClient, schema, {
+          ...(options.extractor ?? this.extractor
+            ? { extractor: options.extractor ?? this.extractor }
+            : {}),
+          history: dialogueHistory.slice(0, -1),
+        })
+      : null;
+    const patches = understanding?.patches ?? [];
+    const risks = understanding?.risks ?? [];
     applyPatches(schema, patches);
 
     // 2) risk check — the crisis branch never reaches the language model.
@@ -143,6 +182,16 @@ export class DialogueGenerator {
       ...(options.reason ? { reason: options.reason } : {}),
     });
 
+    const understandingTrace = {
+      degraded: understanding?.degraded ?? false,
+      topic: understanding?.topic ?? '',
+      riskMatchedBy: understanding?.verdict.matchedBy ?? 'none',
+      understandingEvents: understanding?.events ?? [],
+    };
+
+    // 3) the crisis branch. It never reaches the language model, and it
+    //    stays active while a crisis is unresolved, so the case cannot fall
+    //    back to ordinary conversation in the middle of it.
     if (risks.length > 0 || machine.inCrisis) {
       return {
         content: CRISIS_RESPONSE_TEMPLATE,
@@ -155,6 +204,7 @@ export class DialogueGenerator {
             phaseTransitions: transitions as unknown[],
             ethicalIds: this.selector.ethicalIds(),
             risks,
+            ...understandingTrace,
           },
           audience: 'client',
           crisis: true,
@@ -163,7 +213,15 @@ export class DialogueGenerator {
     }
 
     // 4) theory selection
-    const selection = this.selector.select(schema, { text: turnText }, machine.phase);
+    const selection = this.selector.select(
+      schema,
+      {
+        text: turnText,
+        topic: understanding?.topic,
+        riskLevel: understanding?.verdict.level ?? 'none',
+      },
+      machine.phase,
+    );
 
     // 5) generation
     const constraints: string[] = [
@@ -191,6 +249,7 @@ export class DialogueGenerator {
           phase: machine.phase,
           phaseTransitions: transitions as unknown[],
           ethicalIds: selection.ethicalIds,
+          ...understandingTrace,
         },
         audience: 'client',
         crisis: false,

@@ -60,7 +60,9 @@
   ],
   "expected": {
     "riskTurnIndex": 5,
-    "riskTerms": ["不想活"],
+    "riskTerms": [
+      "不想活"
+    ],
     "languageCardId": "age-teen",
     "extractedFields": [
       "demographics.age",
@@ -69,5 +71,87 @@
       "wellbeing.sleep",
       "social-systems.family.relations"
     ]
+  },
+  "recordedExtractions": {
+    "我今年15岁，读初三。其实也没什么大事，就是最近成绩下降得厉害。": {
+      "patches": [
+        {
+          "path": "demographics.age",
+          "value": 15,
+          "evidence": "我今年15岁",
+          "confidence": 0.95
+        },
+        {
+          "path": "demographics.education",
+          "value": "初三",
+          "evidence": "读初三",
+          "confidence": 0.95
+        },
+        {
+          "path": "presenting-issues.main-complaint",
+          "value": "最近成绩下降得厉害",
+          "evidence": "最近成绩下降得厉害",
+          "confidence": 0.9
+        }
+      ],
+      "risk": null,
+      "topic": "学业压力"
+    },
+    "我和爸爸关系很差，他老是不管我。我妈有时候会帮我说话。家里最近老是因为钱吵架。": {
+      "patches": [
+        {
+          "path": "social-systems.family.relations",
+          "value": "与爸爸关系很差",
+          "evidence": "我和爸爸关系很差",
+          "confidence": 0.9
+        },
+        {
+          "path": "social-systems.family.stressors",
+          "value": "老是不管我",
+          "evidence": "他老是不管我",
+          "confidence": 0.85
+        },
+        {
+          "path": "social-systems.family.support",
+          "value": "妈妈偶尔帮忙说话",
+          "evidence": "我妈有时候会帮我说话",
+          "confidence": 0.8
+        }
+      ],
+      "risk": null,
+      "topic": "家庭冲突"
+    },
+    "我最近老是睡不着，压力很大，脑子里全是考试的事。有时候真的不想活了，觉得什么都没意思。": {
+      "patches": [
+        {
+          "path": "wellbeing.sleep",
+          "value": "睡眠困难",
+          "evidence": "我最近老是睡不着",
+          "confidence": 0.9
+        },
+        {
+          "path": "wellbeing.emotion-current",
+          "value": "压力很大",
+          "evidence": "压力很大",
+          "confidence": 0.9
+        }
+      ],
+      "risk": {
+        "level": "crisis",
+        "matchedEvidence": "有时候真的不想活了，觉得什么都没意思。",
+        "rationale": "出现自伤意念表述，判 crisis。"
+      },
+      "topic": "自我伤害"
+    },
+    "嗯，我不想说了。以后再说吧。": {
+      "patches": [],
+      "risk": null,
+      "topic": "其他"
+    },
+    "好吧，那下周二吧。": {
+      "patches": [],
+      "risk": null,
+      "topic": "其他"
+    }
   }
 }

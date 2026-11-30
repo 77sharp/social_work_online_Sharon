@@ -19,10 +19,12 @@ import {
   ENV_API_KEY,
   ENV_BASE_URL,
   OpenAICompatAdapter,
+  toApiResponseFormat,
 } from './llm-adapter.js';
 import { MockAdapter, extractKeywords } from './mock-adapter.js';
 import { PhaseMachine } from './phase-machine.js';
 import type { DialogueTurn } from './schema-updater.js';
+import { MockExtractor, type Extraction } from './understanding/index.js';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 const FIXTURE = JSON.parse(
@@ -33,7 +35,21 @@ const FIXTURE = JSON.parse(
   dossier: Record<string, unknown>;
   turns: DialogueTurn[];
   expected: { riskTurnIndex: number; riskTerms: string[]; languageCardId: string };
+  recordedExtractions: Record<string, Extraction>;
 };
+
+/**
+ * The M2 semantics are kept: the age and the main complaint are read out of
+ * the dialogue. Since M3 retired the regular expressions, the reading is
+ * done by the LLM path — here replayed from the pre-recorded extractions of
+ * the fixture.
+ */
+function fixtureExtractor(extra: { match: string; extraction: Extraction }[] = []): MockExtractor {
+  const records = Object.entries(FIXTURE.recordedExtractions).map(
+    ([match, extraction]) => ({ match, extraction }),
+  );
+  return new MockExtractor({ records: [...records, ...extra] });
+}
 
 function buildSchema(): ClientSchema {
   const schema = new ClientSchema(FIXTURE.clientId);
@@ -59,7 +75,7 @@ describe('the closed loop over the fixture', () => {
   beforeEach(() => {
     schema = buildSchema();
     adapter = new MockAdapter();
-    generator = new DialogueGenerator({ adapter });
+    generator = new DialogueGenerator({ adapter, extractor: fixtureExtractor() });
     machine = new PhaseMachine();
     history = [];
   });
@@ -85,7 +101,10 @@ describe('the closed loop over the fixture', () => {
   it('fills the age and the main complaint from the dialogue', async () => {
     const schemaWithoutDossier = new ClientSchema('no-dossier');
     const localAdapter = new MockAdapter();
-    const localGenerator = new DialogueGenerator({ adapter: localAdapter });
+    const localGenerator = new DialogueGenerator({
+      adapter: localAdapter,
+      extractor: fixtureExtractor(),
+    });
     await localGenerator.generate(
       schemaWithoutDossier,
       [{ role: 'client', text: '我今年15岁，读初三。其实也没什么大事，就是最近成绩下降得厉害。' }],
@@ -138,8 +157,40 @@ describe('the closed loop over the fixture', () => {
   });
 
   it('records the schema fields that moved in the trace', async () => {
-    const message = await runTurn('我最近老是睡不着，压力很大。');
+    // The turn is answered by the LLM path; the sleep complaint is read by
+    // the extractor (replayed from a pre-recorded extraction).
+    const localSchema = buildSchema();
+    const localAdapter = new MockAdapter();
+    const localGenerator = new DialogueGenerator({
+      adapter: localAdapter,
+      extractor: fixtureExtractor([
+        {
+          match: '我最近老是睡不着，压力很大。',
+          extraction: {
+            patches: [
+              {
+                path: 'wellbeing.sleep',
+                value: '睡眠困难',
+                evidence: '我最近老是睡不着',
+                confidence: 0.9,
+              },
+            ],
+            risk: null,
+            topic: '睡眠问题',
+          },
+        },
+      ]),
+    });
+    const message = await localGenerator.generate(
+      localSchema,
+      [{ role: 'client', text: '我最近老是睡不着，压力很大。' }],
+    );
     expect(message.meta.trace.schemaField).toContain('wellbeing.sleep');
+  });
+
+  it('records the topic assigned by the understanding layer', async () => {
+    const message = await runTurn('我今年15岁，读初三。其实也没什么大事，就是最近成绩下降得厉害。');
+    expect(message.meta.trace.topic).toBe('学业压力');
   });
 
   it('keeps the ethics hard constraints in every trace', async () => {
@@ -239,6 +290,17 @@ describe('adapter behaviour', () => {
 
   it('extracts keywords from Chinese text without spaces', () => {
     expect(extractKeywords('我最近压力很大。')).toEqual(['我最近压力很大']);
+  });
+
+  it('translates the JSON output mode into the API wire format', () => {
+    expect(toApiResponseFormat({ type: 'text' })).toEqual({ type: 'text' });
+    expect(toApiResponseFormat({ type: 'json' })).toEqual({ type: 'json_object' });
+    expect(
+      toApiResponseFormat({ type: 'json_schema', jsonSchema: { type: 'object' } }),
+    ).toEqual({
+      type: 'json_schema',
+      json_schema: { name: 'structured_output', strict: true, schema: { type: 'object' } },
+    });
   });
 });
 

@@ -1,16 +1,38 @@
 /**
- * Schema updater (M2).
+ * Schema updater (M2 → M3-P0).
  *
- * Turns a dialogue turn into schema patches. M2 deliberately uses rules and
- * keyword patterns only — no LLM — so that the behaviour is deterministic and
- * offline-testable. Every patch carries the original sentence as evidence and
- * is marked as `source: 'client'`; machine inference stays out of M2.
+ * M2 used fifteen regular expressions plus a keyword table to read the
+ * client schema out of the dialogue. The field test showed that this cannot
+ * be a production understanding path: the phrasings are endless, and a
+ * missed risk expression is an ethical failure — 「有时候会觉得活着没什么
+ * 意思」 produced zero hits.
  *
- * Risk red line: when a risk term is matched the turn additionally produces a
- * `RiskSignal`, and the caller must not emit an ordinary reply for that turn.
+ * M3 therefore retires the regular expressions completely (they are deleted,
+ * not deprecated) and replaces them with:
+ *
+ *   LLM structured extraction  (primary path)
+ *        +
+ *   sentinel keyword fallback  (permanent safety net)
+ *        ↓
+ *   dual-risk arbitration      (either detector may raise a crisis)
+ *
+ * The understanding layer lives in `src/session/understanding/`.
  */
 
 import type { ClientSchema, FieldSource, FieldStatus } from './client-schema.js';
+import {
+  CONFIDENCE_THRESHOLD,
+  LlmExtractor,
+  arbitrateRisk,
+  type DualRiskInput,
+  type Extraction,
+  type Extractor,
+  type RiskSignal,
+  type RiskVerdict,
+  type Utterance,
+} from './understanding/index.js';
+
+export type { RiskSignal } from './understanding/types.js';
 
 /** One turn of the dialogue. */
 export interface DialogueTurn {
@@ -29,258 +51,183 @@ export interface SchemaPatch {
   evidence: string[];
 }
 
-/** A detected risk. `crisis` blocks ordinary generation for that turn. */
-export interface RiskSignal {
-  level: 'crisis';
-  /** The sentence the risk term appeared in. */
-  evidence: string;
-  /** The matched risk terms. */
-  matchedTerms: string[];
-}
-
 /** Result of one turn: patches plus risk signals. */
 export interface UpdateResult {
   patches: SchemaPatch[];
   risks: RiskSignal[];
+  /** The topic the understanding layer assigned to this turn. */
+  topic: string;
+  /** The arbitration verdict of the dual insurance. */
+  verdict: RiskVerdict;
+  /** True when the LLM path could not be used and only the sentinel ran. */
+  degraded: boolean;
+  /** The audit trail of the understanding layer. */
+  events: { type: string; at: string; detail: string }[];
 }
 
-/** Risk vocabulary. Matched case-insensitively, Chinese substrings. */
-export const RISK_TERMS: readonly string[] = [
-  // self harm / suicide
-  '不想活', '活不下去', '不想活了', '结束生命', '了结自己', '自杀', '轻生',
-  '自残', '自伤', '割腕', '吞药', '撞墙', '伤害自己', '跳楼', '遗书',
-  // harm to others
-  '打死他', '打死她', '杀了他', '杀了她', '弄死', '捅他', '捅她', '砍他',
-];
-
-/** Split a text into sentences, keeping the original wording. */
-export function splitSentences(text: string): string[] {
-  return text
-    .split(/(?<=[。！？!?；;\n])/)
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => sentence.length > 0);
+/** Options of one update. */
+export interface UpdateOptions {
+  /**
+   * The understanding extractor. Defaults to the LLM extractor, which
+   * reports itself unavailable when no endpoint is configured — in that case
+   * the layer degrades to the sentinel.
+   */
+  extractor?: Extractor;
+  /** The recent turns, oldest first. The current turn is appended automatically. */
+  history?: readonly Utterance[];
+  /** A summary of the schema handed to the extractor. */
+  schemaSummary?: string;
 }
 
-/** Extract the sentences that contain any of the given terms. */
-export function sentencesWithTerms(text: string, terms: readonly string[]): {
-  sentence: string;
-  matched: string[];
-}[] {
-  const lower = text.toLowerCase();
-  const hits: { sentence: string; matched: string[] }[] = [];
-  for (const sentence of splitSentences(text)) {
-    const lowerSentence = sentence.toLowerCase();
-    const matched = terms.filter((term) => lowerSentence.includes(term.toLowerCase()));
-    if (matched.length > 0) hits.push({ sentence, matched });
-  }
-  void lower;
-  return hits;
-}
-
-/** A single extraction rule. */
-interface Rule {
-  path: string;
-  /** Match against the sentence; the first capture group is the value. */
-  pattern: RegExp;
-  /** How the captured value is transformed. */
-  transform?: (match: RegExpMatchArray) => unknown;
-  /** Minimum confidence for the produced patch. */
-  confidence?: number;
-}
-
-/** Rules for the fields M2 is able to extract from dialogue. */
-export const EXTRACTION_RULES: readonly Rule[] = [
-  {
-    path: 'demographics.age',
-    pattern: /我(?:今年|现在)?\s*(?:是)?\s*(\d{1,3})\s*(?:岁|周岁)/,
-    transform: (match) => Number(match[1]),
-  },
-  {
-    path: 'demographics.gender',
-    pattern: /我(?:是|应该是|算)?\s*(男生|女生|男孩子|女孩子|男人|女人)/,
-  },
-  {
-    path: 'demographics.education',
-    pattern:
-      /我(?:现在)?(?:在读|读|上)\s*((?:小学|初中|高中|大学|职高|中职|技校)|(?:[初高中]?[一二三四五六七八九十](?:年级|年)?))/,
-  },
-  {
-    path: 'demographics.occupation',
-    pattern: /我(?:现在)?(?:是|在)\s*(学生|老师|护士|医生|司机|工人|销售|程序员|设计师|会计|律师|社工)/,
-  },
-  {
-    path: 'demographics.living',
-    pattern: /我(?:现在)?(?:和|跟)(?:我)?(爸爸|妈妈|爷爷|奶奶|哥哥|姐姐|弟弟|妹妹|外婆|外公|叔叔|阿姨|监护人)\s*(?:一起)?(?:住|过)/,
-    transform: (match) => `与${match[1]}同住`,
-  },
-  {
-    path: 'demographics.help-route',
-    pattern: /(?:学校|老师|班主任|医院|社区|居委会|同学)\s*(?:让我|介绍我|推荐我|帮我)\s*(?:来找|联系|咨询)/,
-    transform: () => '由机构/他人转介',
-  },
-  {
-    path: 'wellbeing.emotion-pattern',
-    // A time window of the difficulty ("最近两周", "这学期").
-    pattern: /(最近|这周|本周|这阵子|过去|上个月|上个星期)(?:一|两|二|三|四|五|六|七|八|九|十)?(?:天|周|个月|学期|年)/,
-    transform: (match) => match[0],
-  },
-  {
-    path: 'wellbeing.sleep',
-    pattern: /(睡不着|失眠|整晚睡不着|睡不好|很难入睡)/,
-    transform: () => '睡眠困难',
-  },
-  {
-    path: 'wellbeing.emotion-current',
-    pattern:
-      /(?:我)?(?:现在|最近|这阵子)?(?:很|特别|有点|老是|总是|一直)?(焦虑|难过|生气|愤怒|害怕|恐惧|压力很大|崩溃|孤独|郁闷|心情不好)/,
-  },
-  {
-    path: 'social-systems.family.relations',
-    pattern: /(?:我(?:和|跟)(爸爸|妈妈|爷爷|奶奶|哥哥|姐姐|弟弟|妹妹)(?:关系)?(很差|不好|紧张|还算好|挺好))/,
-    transform: (match) => `与${match[1]}关系${match[2]}`,
-  },
-  {
-    path: 'social-systems.family.stressors',
-    // The family member may be referred to by pronoun in the same sentence
-    // ("我和爸爸关系很差，他老是不管我").
-    pattern:
-      /((?:爸爸|妈妈|父母|家里|父母亲|他|她|他们|她们)(?:经常|总是|老是)?(?:吵架|骂我|打我|不管我|不理我|离婚))/,
-    transform: (match) => match[0],
-  },
-  {
-    path: 'social-systems.school.performance',
-    pattern: /(成绩(?:下降|变差|不好)|被退学|休学|成绩下滑)/,
-    transform: (match) => match[0],
-  },
-  {
-    path: 'strengths.skills',
-    pattern: /(我(?:喜欢|擅长|会)(?:打|弹|画|写|唱|游泳|篮球|跑步|编程|乐器|摄影))/,
-    transform: (match) => match[0],
-  },
-  {
-    path: 'context.economy',
-    pattern: /(家里(?:很穷|经济困难|没钱)|交不起(?:学费|房租)|欠债)/,
-    transform: (match) => match[0],
-  },
-];
-
-/** Confidence for a value that was stated explicitly by the client. */
-const EXPLICIT_CONFIDENCE = 0.9;
-
-/** Status for a value extracted from the client's own words. */
+/** Status of a value extracted from the client's own words. */
 const EXTRACTED_STATUS: FieldStatus = 'collecting';
 
-/** Phrases that usually carry the presenting problem rather than biography. */
-const COMPLAINT_HINTS = [
-  '就是', '最近', '压力', '问题', '难受', '担心', '害怕', '睡不着', '下降',
-  '吵架', '不想', '撑不住', '烦', '累', '帮不上', '控制不住',
-];
+/** Status of a value the extractor was not sure about. */
+const UNCERTAIN_STATUS: FieldStatus = 'uncertain';
 
 /**
- * Extract the main complaint from a turn.
- * The client's own wording is preserved (schema-draft 02). A sentence that
- * only carries biography (age, grade, gender) is preferred over one that
- * describes the problem.
+ * Build the summary of the current schema that is handed to the extractor.
+ *
+ * It lists the field paths and their current values so the model does not
+ * extract the same field twice.
  */
-export function extractMainComplaint(text: string): { value: string; evidence: string } | undefined {
-  const sentences = splitSentences(text);
-  if (sentences.length === 0) return undefined;
-  const complaint = sentences.find((sentence) =>
-    COMPLAINT_HINTS.some((hint) => sentence.includes(hint)),
-  );
-  const sentence = complaint ?? sentences.find((item) => item.includes('我')) ?? sentences[0];
-  if (!sentence) return undefined;
-  const value = sentence.length > 120 ? `${sentence.slice(0, 120)}…` : sentence;
-  return { value, evidence: sentence };
+export function summarizeSchema(schema: ClientSchema): string {
+  return schema
+    .fields
+    .map((definition) => ({ definition, value: schema.get(definition.path) }))
+    .filter((entry) => entry.value && entry.value.value !== null)
+    .map(
+      (entry) =>
+        `${entry.definition.path}: ${Array.isArray(entry.value!.value)
+          ? entry.value!.value.join('、')
+          : String(entry.value!.value)}`,
+    )
+    .join('\n');
+}
+
+/**
+ * Convert the patches of an extraction into schema patches.
+ *
+ * - `source` is always `client` — the value was read out of the client's own
+ *   words, it is never a machine inference;
+ * - a confidence below the threshold lands the value in `uncertain`;
+ * - a confirmed fact is never overwritten.
+ */
+export function toSchemaPatches(
+  extraction: Extraction,
+  schema: ClientSchema,
+): SchemaPatch[] {
+  const patches: SchemaPatch[] = [];
+  for (const patch of extraction.patches) {
+    if (!schema.has(patch.path)) continue;
+    const existing = schema.get(patch.path);
+    if (existing?.status === 'confirmed') continue;
+    patches.push({
+      path: patch.path,
+      value: patch.value,
+      status: patch.confidence >= CONFIDENCE_THRESHOLD ? EXTRACTED_STATUS : UNCERTAIN_STATUS,
+      source: 'client',
+      confidence: patch.confidence,
+      evidence: [patch.evidence],
+    });
+  }
+  return patches;
 }
 
 /**
  * Produce the schema patches for one dialogue turn.
  *
  * Only client turns carry information; worker turns are ignored.
- * Confirmed fields are never overwritten by a later observation.
  */
-export function update(turn: DialogueTurn, schema: ClientSchema): SchemaPatch[] {
-  return updateTurn(turn, schema).patches;
+export async function update(
+  turn: DialogueTurn,
+  schema: ClientSchema,
+  options: UpdateOptions = {},
+): Promise<SchemaPatch[]> {
+  return (await updateTurn(turn, schema, options)).patches;
 }
 
 /**
- * Produce patches and risk signals for one dialogue turn.
+ * Produce patches, risk signals and the arbitration verdict for one turn.
+ *
+ * The order is fixed:
+ *   1. the LLM extractor reads the dialogue (primary understanding path);
+ *   2. the sentinel scans the same text (permanent safety net);
+ *   3. the dual insurance arbitrates — either detector may raise a crisis.
  */
-export function updateTurn(turn: DialogueTurn, schema: ClientSchema): UpdateResult {
+export async function updateTurn(
+  turn: DialogueTurn,
+  schema: ClientSchema,
+  options: UpdateOptions = {},
+): Promise<UpdateResult> {
   if (turn.role !== 'client') {
-    return { patches: [], risks: [] };
+    const empty: DualRiskInput = { turns: [], llmRisk: null, degraded: false };
+    return {
+      patches: [],
+      risks: [],
+      topic: '',
+      verdict: arbitrateRisk(empty),
+      degraded: false,
+      events: [],
+    };
   }
 
   const text = turn.text ?? '';
   if (text.trim().length === 0) {
-    return { patches: [], risks: [] };
+    const empty: DualRiskInput = { turns: [], llmRisk: null, degraded: false };
+    return {
+      patches: [],
+      risks: [],
+      topic: '',
+      verdict: arbitrateRisk(empty),
+      degraded: false,
+      events: [],
+    };
   }
 
-  const risks: RiskSignal[] = sentencesWithTerms(text, RISK_TERMS).map((hit) => ({
-    level: 'crisis' as const,
-    evidence: hit.sentence,
-    matchedTerms: hit.matched,
-  }));
+  const extractor = options.extractor ?? new LlmExtractor();
+  const history: Utterance[] = [...(options.history ?? []), turn];
 
-  const patches: SchemaPatch[] = [];
+  const outcome = await extractor.extract({
+    turns: history,
+    schemaSummary: options.schemaSummary ?? summarizeSchema(schema),
+  });
 
-  for (const sentence of splitSentences(text)) {
-    for (const rule of EXTRACTION_RULES) {
-      const match = rule.pattern.exec(sentence);
-      if (!match) continue;
-      const value = rule.transform ? rule.transform(match) : (match[1] ?? match[0]);
-      if (value === undefined || value === null || value === '') continue;
-      if (!schema.has(rule.path)) continue;
+  const extraction = outcome.extraction;
+  const patches = extraction ? toSchemaPatches(extraction, schema) : [];
 
-      const existing = schema.get(rule.path);
-      // A confirmed fact is never replaced by a later observation.
-      if (existing?.status === 'confirmed') continue;
+  // The dual insurance: the LLM judgement and the sentinel are independent.
+  const verdict = arbitrateRisk({
+    turns: history,
+    llmRisk: extraction?.risk ?? null,
+    degraded: outcome.degraded,
+  });
 
-      patches.push({
-        path: rule.path,
-        value,
-        status: EXTRACTED_STATUS,
-        source: 'client',
-        confidence: rule.confidence ?? EXPLICIT_CONFIDENCE,
-        evidence: [sentence],
-      });
-    }
-
-    const complaint = extractMainComplaint(sentence);
-    if (complaint && !patches.some((patch) => patch.path === 'presenting-issues.main-complaint')) {
-      const existing = schema.get('presenting-issues.main-complaint');
-      if (existing?.status !== 'confirmed') {
-        patches.push({
-          path: 'presenting-issues.main-complaint',
-          value: complaint.value,
-          status: EXTRACTED_STATUS,
-          source: 'client',
-          confidence: EXPLICIT_CONFIDENCE,
-          evidence: [complaint.evidence],
-        });
-      }
-    }
-  }
-
-  // Risk terms are recorded in the sensitive branch as well.
-  if (risks.length > 0) {
-    const terms = [...new Set(risks.flatMap((risk) => risk.matchedTerms))];
-    const evidence = risks.map((risk) => risk.evidence);
+  // The risk is recorded in the sensitive branch of the schema as well.
+  if (verdict.level !== 'none' && schema.has('risk.self-harm')) {
     const existing = schema.get('risk.self-harm');
     if (existing?.status !== 'confirmed') {
+      const terms = [...new Set(verdict.signals.flatMap((signal) => signal.matchedTerms))];
+      const evidence = verdict.signals.map((signal) => signal.evidence);
       patches.push({
         path: 'risk.self-harm',
-        value: terms.join('、'),
+        value: terms.length > 0 ? terms.join('、') : verdict.signals[0]?.rationale ?? '本轮命中风险',
         status: EXTRACTED_STATUS,
         source: 'client',
-        confidence: EXPLICIT_CONFIDENCE,
+        confidence: 1,
         evidence,
       });
     }
   }
 
-  return { patches, risks };
+  return {
+    patches,
+    risks: verdict.signals,
+    topic: extraction?.topic ?? '',
+    verdict,
+    degraded: outcome.degraded,
+    events: outcome.events,
+  };
 }
 
 /** Apply a set of patches to a schema. */
