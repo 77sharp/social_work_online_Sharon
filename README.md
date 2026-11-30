@@ -4,7 +4,7 @@
 > 三层架构（详见 docs/architecture.md，待写）：
 > 1. **知识层** `knowledge/` — 社工理论体系，分类见 docs/taxonomy.md
 > 2. **会话层** `src/session/` — 对话引擎：边对话边填充案主 schema，边按理论选策略
-> 3. **介入编排层** — 拓扑工具集：1对1 / 虚拟同伴三方群聊 / 中间人审核 / 家属接入
+> 3. **介入编排层** `src/orchestration/` — 拓扑工具集：1对1 / 中间人审核 / 家属接入（M4 扩展）
 
 ## 目录
 
@@ -13,11 +13,14 @@
 - `docs/schema-draft.md` — 案主资料库九维度树
 - `docs/AI-IDE-BRIEF.md` — M1 施工任务书（知识层工程化）
 - `docs/AI-IDE-BRIEF-M2.md` — M2 施工任务书（会话层最小闭环）
+- `docs/AI-IDE-BRIEF-M3.md` — M3 施工任务书（编排层 + LLM 化理解）
 - `docs/KNOWLEDGE-FORMAT.md` — 理论卡格式规范（新增卡片照此写）
 - `knowledge/` — 理论文件库（每理论一文件，frontmatter 可检索）
 - `src/knowledge-index.ts` — 索引构建器（知识层）
 - `src/lint-knowledge.ts` — 理论卡 lint（知识层）
 - `src/session/` — 会话层（schema / 更新器 / 理论调用 / 状态机 / 生成器）
+- `src/session/understanding/` — 理解层（LLM 抽取 / 哨兵兜底 / 双保险仲裁）
+- `src/orchestration/` — 编排层（拓扑 / 危机升级器 / 知情同意）
 - `fixtures/` — 虚构对话样例与演示脚本
 
 ## 当前进度
@@ -25,22 +28,36 @@
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
 | M1 | 知识层：索引构建 + lint（KF001–KF007）+ 52 项单测 | ✅ 已验收（197ece6） |
-| M2 | 会话层：schema + 更新器 + 理论调用 + 状态机 + 可插拔生成 + 70 项单测 | ✅ 本次交付 |
-| M3 | 编排层：中间人审核 / 危机升级器 / 知情同意 | ⏳ 未开始 |
+| M2 | 会话层：schema + 更新器 + 理论调用 + 状态机 + 可插拔生成 + 70 项单测 | ✅ 已验收（4759a2f） |
+| M3-P0 | 理解层 LLM 化：结构化抽取 + 哨兵降级 + 风险双保险 + 85 项单测 | ✅ 已验收（2e85f90） |
+| M3-P1 | 编排层：middleman 拓扑 / 危机升级器 / 知情同意 + 27 项单测 | ✅ 本次交付 |
+| M4 | 家属接入 / 虚拟同伴拓扑 | ⏳ 未开始 |
 
 ## 运行
 
 ```bash
 npm install
-npm run lint              # 校验 knowledge/ 全部理论卡（违例退出码 1）
-npm run test              # 单元测试
-npm run build             # TypeScript 编译
-npx tsx fixtures/demo.ts  # 用虚构样例跑通会话层闭环，打印每轮 trace
+npm run lint                   # 校验 knowledge/ 全部理论卡（违例退出码 1）
+npm run test                   # 单元测试
+npm run build                  # TypeScript 编译
+npx tsx fixtures/demo.ts       # 会话层闭环，打印每轮 trace
+npx tsx fixtures/demo-risk.ts  # 风险双保险回归：逐条打印判级与降级对照
+npx tsx fixtures/demo-orchestration.ts  # 编排层：中间人回炉重检 / 危机升级 / 同意撤回
 ```
 
-会话层默认使用 `MockAdapter`（确定性输出，可离线验收）。
-接入真实模型时设置 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`SOCIALWORK_MODEL` 即可，
-未配置时适配器仅报告不可用，不影响离线流程。
+会话层默认使用 `MockAdapter`（确定性输出，可离线验收）；理解层默认使用
+`LlmExtractor`，未配置端点时自动降级为哨兵单路并在 trace 标记 `degraded: true`。
+接入真实模型时设置 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`SOCIALWORK_MODEL` 即可。
+
+## M3 的四条设计红线
+
+1. **双保险不可关闭、降级必须留痕** — `crisis = LLM判crisis OR 哨兵命中`，两路检测器
+   独立且不可绕过；LLM 不可用/超时/输出非法时降级为哨兵单路，`degraded: true`
+   随 trace 上报（可解释性素材）。
+2. **evidence 空的 patch 一律丢弃** — 未在对话原文中找到的引文视为幻觉，不入库。
+3. **middleman 的修改文本必须回炉重检** — 社工手滑不构成豁免，编辑后的文本重新
+   过双保险风险检测后才送达。
+4. **crisis 仲裁永远偏向误报** — 假阳性的代价（社工多看一眼）远低于假阴性（漏救人命）。
 
 ## 分工约定
 

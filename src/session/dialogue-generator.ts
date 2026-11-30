@@ -27,7 +27,7 @@ import {
   type DialogueTurn,
   type RiskSignal,
 } from './schema-updater.js';
-import type { Extractor } from './understanding/types.js';
+import type { Extractor, RiskSource } from './understanding/types.js';
 import { TheorySelector, type TheorySelection } from './theory-selector.js';
 
 /** The deliverable of one turn. */
@@ -58,7 +58,7 @@ export interface CandidateMessage {
       /** M3: the topic the understanding layer assigned to this turn. */
       topic?: string;
       /** M3: which detector(s) raised the risk. */
-      riskMatchedBy?: string;
+      riskMatchedBy?: RiskSource | 'none';
       /** M3: the audit trail of the understanding layer. */
       understandingEvents?: { type: string; at: string; detail: string }[];
     };
@@ -185,7 +185,7 @@ export class DialogueGenerator {
     const understandingTrace = {
       degraded: understanding?.degraded ?? false,
       topic: understanding?.topic ?? '',
-      riskMatchedBy: understanding?.verdict.matchedBy ?? 'none',
+      riskMatchedBy: (understanding?.verdict.matchedBy ?? 'none') as RiskSource | 'none',
       understandingEvents: understanding?.events ?? [],
     };
 
