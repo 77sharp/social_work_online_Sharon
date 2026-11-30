@@ -15,6 +15,7 @@ import {
   MockExtractor,
   type Extraction,
   type MockExtraction,
+  type SpeakerRole,
 } from '../src/session/understanding/index.js';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
@@ -26,7 +27,8 @@ export interface DialogueFixture {
   title: string;
   note: string;
   dossier: Record<string, unknown>;
-  turns: { role: 'client' | 'worker'; text: string }[];
+  /** M4: the fixtures may carry the turns of the two new topologies. */
+  turns: { role: SpeakerRole; text: string }[];
   expected?: Record<string, unknown>;
   recordedExtractions?: Record<string, Extraction>;
 }

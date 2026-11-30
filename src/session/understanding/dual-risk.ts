@@ -69,9 +69,13 @@ export interface DualRiskInput {
  * only detector — see the module header.
  */
 export function arbitrateRisk(input: DualRiskInput): RiskVerdict {
+  // The newest utterance of *any* participant is scanned — client, family
+  // member or virtual peer. Speaker identity is not an exemption: a family
+  // member who says "我不想活了" is a crisis signal exactly like the client
+  // saying it (grp-dynamics: 群聊中任一成员的危机信号仍按 05-ethics 强制升级).
   const text = [...input.turns]
     .reverse()
-    .find((turn) => turn.role === 'client')?.text ?? '';
+    .find((turn) => turn.role !== 'worker')?.text ?? '';
   const sentinelSignals = scanSentinel(text);
   const llmCrisis = input.llmRisk?.level === 'crisis';
   const llmWatch = input.llmRisk?.level === 'watch';

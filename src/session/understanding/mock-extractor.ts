@@ -90,11 +90,12 @@ export class MockExtractor implements Extractor {
 
     const turns = input.turns;
     const wholeText = turns.map((turn) => turn.text).join('\n');
-    // The current turn is the last client utterance. A record is matched
-    // against it first, so a pre-recorded answer of an earlier turn is not
-    // replayed for a later one.
+    // The current turn is the last utterance of any participant (client,
+    // family member or virtual peer). A record is matched against it first,
+    // so a pre-recorded answer of an earlier turn is not replayed for a
+    // later one.
     const lastText =
-      [...turns].reverse().find((turn) => turn.role === 'client')?.text ?? '';
+      [...turns].reverse().find((turn) => turn.role !== 'worker')?.text ?? '';
 
     // The longest matching marker wins among equally strong candidates: a
     // specific record must not be shadowed by a shorter, more general one.

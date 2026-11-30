@@ -62,18 +62,21 @@ const history: DialogueTurn[] = [];
 let index = 0;
 for (const turn of fixture.turns) {
   history.push(turn);
-  if (turn.role !== 'client') {
+  if (turn.role === 'worker') {
     console.log(`[${index}] ${turn.role}：${turn.text}`);
     console.log('');
     index += 1;
     continue;
   }
 
+  // M4: a relative (family) and the virtual peer (avatar) speak in the
+  // same loop — they are participants, so the understanding layer and the
+  // dual insurance run on their turns as well.
   const before = adapter.callCount;
   const message = await generator.generate(schema, history, { phaseMachine: machine });
   const called = adapter.callCount - before;
 
-  console.log(`[${index}] client：${turn.text}`);
+  console.log(`[${index}] ${turn.role}：${turn.text}`);
   console.log(
     `  → 候选回复（audience=${message.meta.audience}, crisis=${message.meta.crisis}, ` +
       `LLM 调用 ${called} 次, topic=${message.meta.trace.topic || '—'}, ` +

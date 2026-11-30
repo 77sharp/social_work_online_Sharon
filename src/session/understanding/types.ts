@@ -16,9 +16,23 @@
  * This module holds the data contracts only — no behaviour.
  */
 
+/**
+ * Who is speaking.
+ *
+ * M2/M3 knew two roles: the client and the social worker. M4 adds the two
+ * extra participants of the remaining topologies — the family member in
+ * `family-channel` and the virtual peer in `peer-avatar`.
+ *
+ * The roles exist so that the trace never lies about who said what. A
+ * family member's report is not the client's own statement, and the avatar's
+ * words are not the worker's — the understanding layer has to be able to
+ * tell them apart.
+ */
+export type SpeakerRole = 'client' | 'worker' | 'family' | 'avatar';
+
 /** A dialogue turn as seen by the understanding layer. */
 export interface Utterance {
-  role: 'client' | 'worker';
+  role: SpeakerRole;
   text: string;
 }
 

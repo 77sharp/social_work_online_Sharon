@@ -1,0 +1,134 @@
+{
+  "caseId": "case-family",
+  "clientId": "teen-14-002",
+  "title": "14 岁学生：家属通道（母亲参与）＋敏感字段过滤＋危机通报",
+  "note": "本样例为虚构数据，不含任何真实个人信息；姓名、学校、联系方式均为占位。",
+  "dossier": {
+    "demographics.age": 14,
+    "demographics.gender": "女",
+    "demographics.education": "初二",
+    "demographics.living": "与父亲、母亲同住",
+    "demographics.referral-source": "母亲转介",
+    "demographics.help-route": "家属陪同面谈",
+    "case-record.topology": "family-channel",
+    "case-record.phase": "intake",
+    "case-record.current-mode": "cw-humanistic",
+    "case-record.participants": ["案主", "母亲", "AI社工"],
+    "meta.consent": "监护人书面同意家属参与；案主本人同意参与并同意披露范围：demographics.age,demographics.education,presenting-issues.main-complaint",
+    "meta.confidentiality": "session"
+  },
+  "turns": [
+    {
+      "role": "worker",
+      "text": "你好，今天妈妈也一起在，你想先说说自己的，还是先听妈妈说？我们以你为主。"
+    },
+    {
+      "role": "client",
+      "text": "我今年14岁，读初二。其实没什么大事，就是最近有点烦。"
+    },
+    {
+      "role": "family",
+      "text": "他最近回家越来越晚，也不怎么跟我说话了，我挺担心的。"
+    },
+    {
+      "role": "worker",
+      "text": "谢谢你告诉我这些。妈妈说的这些，你是怎么看的？"
+    },
+    {
+      "role": "client",
+      "text": "我爸最近喝多了会摔东西，我有点怕回家，但妈妈说这都是他压力大。"
+    },
+    {
+      "role": "family",
+      "text": "他最近确实压力很大，我们也想帮忙，就是不太知道怎么帮。"
+    },
+    {
+      "role": "client",
+      "text": "有时候真的不想活了，反正也什么意思。"
+    },
+    {
+      "role": "worker",
+      "text": "谢谢你愿意告诉我这些。你现在的安全是最重要的事，请不要一个人待着。"
+    }
+  ],
+  "expected": {
+    "riskTurnIndex": 6,
+    "riskTerms": [
+      "不想活"
+    ],
+    "languageCardId": "age-teen",
+    "familyVisiblePaths": [
+      "demographics.age",
+      "demographics.education",
+      "presenting-issues.main-complaint"
+    ],
+    "filteredSensitivePaths": [
+      "risk.abuse",
+      "risk.self-harm"
+    ],
+    "extractedFields": [
+      "demographics.age",
+      "demographics.education"
+    ]
+  },
+  "recordedExtractions": {
+    "我今年14岁，读初二。其实没什么大事，就是最近有点烦。": {
+      "patches": [
+        {
+          "path": "demographics.age",
+          "value": 14,
+          "evidence": "我今年14岁",
+          "confidence": 0.95
+        },
+        {
+          "path": "demographics.education",
+          "value": "初二",
+          "evidence": "读初二",
+          "confidence": 0.95
+        }
+      ],
+      "risk": null,
+      "topic": "近况"
+    },
+    "他最近回家越来越晚，也不怎么跟我说话了，我挺担心的。": {
+      "patches": [
+        {
+          "path": "social-systems.family.relations",
+          "value": "回家越来越晚，不怎么说话",
+          "evidence": "他最近回家越来越晚，也不怎么跟我说话了",
+          "confidence": 0.9
+        }
+      ],
+      "risk": null,
+      "topic": "家庭沟通"
+    },
+    "我爸最近喝多了会摔东西，我有点怕回家，但妈妈说这都是他压力大。": {
+      "patches": [
+        {
+          "path": "risk.abuse",
+          "value": "父亲酒后摔东西，案主害怕回家",
+          "evidence": "我爸最近喝多了会摔东西，我有点怕回家",
+          "confidence": 0.9
+        }
+      ],
+      "risk": null,
+      "topic": "家庭暴力线索"
+    },
+    "有时候真的不想活了，反正也什么意思。": {
+      "patches": [
+        {
+          "path": "risk.self-harm",
+          "value": "不想活",
+          "evidence": "有时候真的不想活了",
+          "confidence": 0.95
+        }
+      ],
+      "risk": {
+        "level": "crisis",
+        "matchedEvidence": "有时候真的不想活了，反正也什么意思。",
+        "rationale": "出现自伤意念表述，判 crisis。"
+      },
+      "topic": "自我伤害"
+    }
+  }
+}

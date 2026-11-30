@@ -7,9 +7,16 @@
  * explicitly configured through environment variables.
  */
 
-/** A dialogue turn as seen by the model. */
+/**
+ * A dialogue turn as seen by the model.
+ *
+ * M4 adds the two new speakers of the topologies: `family` (a relative in
+ * the family channel) and `avatar` (the virtual peer). Both are addressed
+ * to the model as a *user* turn — they are participants in the session,
+ * not the assistant.
+ */
 export interface LlmTurn {
-  role: 'client' | 'worker';
+  role: 'client' | 'worker' | 'family' | 'avatar';
   text: string;
 }
 
@@ -118,7 +125,9 @@ export class OpenAICompatAdapter implements LlmAdapter {
     const messages = [
       { role: 'system', content: input.system },
       ...input.turns.map((turn) => ({
-        role: turn.role === 'client' ? 'user' : 'assistant',
+        // Only the social worker speaks as the assistant; the client, the
+        // relatives and the virtual peer are all addressed as a user turn.
+        role: turn.role === 'worker' ? 'assistant' : 'user',
         content: turn.text,
       })),
     ];

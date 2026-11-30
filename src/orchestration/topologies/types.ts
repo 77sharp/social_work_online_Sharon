@@ -1,15 +1,18 @@
 /**
- * Topology registry (M3-P1).
+ * Topology registry (M3-P1 → M4).
  *
  * A topology describes *who* takes part in a session and *how* a candidate
- * message reaches the client. Two are implemented in M3:
+ * message reaches the client. Four are implemented:
  *
- *   direct-1on1 — the M2 behaviour: the candidate goes straight to the client.
- *   middleman   — the candidate goes through the social worker first: it is
- *                 queued for review, the worker may approve, modify or
- *                 reject it, and only then is it delivered.
- *
- * `family-channel` and `peer-avatar` are M4 and are not implemented here.
+ *   direct-1on1   — the M2 behaviour: the candidate goes straight to the client.
+ *   middleman     — the candidate goes through the social worker first: it is
+ *                   queued for review, the worker may approve, modify or
+ *                   reject it, and only then is it delivered.
+ *   family-channel — M4: a relative takes part in the session; the client
+ *                   space stays private, and what reaches the relatives is
+ *                   screened against the disclosure whitelist.
+ *   peer-avatar   — M4: a virtual peer takes part; its identity disclosure is
+ *                   stitched on by the system and it never advises.
  *
  * RED LINE 3 — a modified message goes back through the risk detection.
  *   When the social worker edits a message, the edited text is re-checked by
@@ -20,6 +23,7 @@
 
 import type { CandidateMessage } from '../../session/dialogue-generator.js';
 import type { RiskSignal } from '../../session/understanding/types.js';
+import type { EscalationRecord } from '../crisis-escalator.js';
 
 /** The participants of a topology. */
 export interface Participants {
@@ -33,6 +37,24 @@ export interface Participants {
 
 /** The decision a social worker takes on a queued message. */
 export type ReviewDecision = 'approve' | 'modify' | 'reject';
+
+/**
+ * A topology that refuses to deliver a message (M4).
+ *
+ * The refusal is a code-level block, not a hint: the message does not
+ * reach the recipient. The orchestrator turns it into a `blocked` outcome
+ * — the delivery still does not happen.
+ */
+export class TopologyRefusal extends Error {
+  constructor(
+    message: string,
+    /** A short machine-readable reason, e.g. `disclosure-blocked`. */
+    readonly reason: string,
+  ) {
+    super(message);
+    this.name = 'TopologyRefusal';
+  }
+}
 
 /** One review decision. */
 export interface Review {
@@ -73,6 +95,17 @@ export interface Topology {
    * topology may check the final text once more.
    */
   preSend?(message: RoutedMessage): void;
+  /**
+   * The crisis hook of the topology (M4).
+   *
+   * It is called when the escalator has recorded a crisis — 危机面前所有
+   * 拓扑让路:
+   *
+   *   family-channel — the relatives are notified immediately;
+   *   peer-avatar   — the virtual peer stops acting, it does not play
+   *                   theatre while a life is at stake.
+   */
+  onCrisis?(escalation: EscalationRecord): unknown;
 }
 
 /** A message waiting for the social worker. */

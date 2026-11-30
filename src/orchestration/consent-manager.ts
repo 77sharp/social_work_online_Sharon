@@ -25,6 +25,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { parseDisclosureScope } from './topologies/visibility.js';
+
 /** The purposes a consent may cover. */
 export type ConsentPurpose =
   | 'ai-conversation'
@@ -33,6 +35,16 @@ export type ConsentPurpose =
   | 'family-involvement'
   | 'worker-review'
   | 'research';
+
+/**
+ * Who gave the consent (M4).
+ *
+ * The family channel of a minor needs *two* consents: one from the
+ * guardian and one from the client themselves — eth-minors:
+ * 「监护人可见范围需事先与儿童和监护人三方明确」. A consent without a
+ * subject cannot be attributed to either of them, so it does not count.
+ */
+export type ConsentSubject = 'client' | 'guardian' | 'both';
 
 /** One granted consent. */
 export interface ConsentEntry {
@@ -43,6 +55,8 @@ export interface ConsentEntry {
   scope: string;
   /** Whether the client may withdraw it again. Always true in M3. */
   revocable: boolean;
+  /** Who gave this consent. M4 defaults to the client themselves. */
+  subject: ConsentSubject;
 }
 
 /** The consent state of one client. */
@@ -110,20 +124,28 @@ export class ConsentManager {
    *
    * A re-grant of an already granted purpose replaces the old entry — the
    * consent is continuous, not a one-off signature.
+   *
+   * M4: the replacement is keyed by purpose *and* subject, so that the
+   * guardian's consent and the client's own consent can coexist — a minor
+   * needs both, and the second grant must not erase the first.
    */
   grant(
     clientId: string,
     purpose: ConsentPurpose,
     scope: string,
-    options: { revocable?: boolean } = {},
+    options: { revocable?: boolean; subject?: ConsentSubject } = {},
   ): ConsentState {
+    const subject: ConsentSubject = options.subject ?? 'client';
     const state = this.state(clientId);
-    state.entries = state.entries.filter((entry) => entry.purpose !== purpose);
+    state.entries = state.entries.filter(
+      (entry) => !(entry.purpose === purpose && entry.subject === subject),
+    );
     state.entries.push({
       purpose,
       grantedAt: new Date().toISOString(),
       scope,
       revocable: options.revocable ?? true,
+      subject,
     });
     state.revoked = state.revoked.filter((entry) => entry.purpose !== purpose);
     state.updatedAt = new Date().toISOString();
@@ -135,11 +157,18 @@ export class ConsentManager {
    * Check whether a purpose is covered by a valid consent.
    *
    * A revoked purpose never verifies, even if it was granted before.
+   *
+   * M4: when a subject is given, the consent must have been given by that
+   * subject (`both` matches either).
    */
-  verify(clientId: string, purpose: ConsentPurpose): boolean {
+  verify(clientId: string, purpose: ConsentPurpose, subject?: ConsentSubject): boolean {
     const state = this.state(clientId);
     if (state.revoked.some((entry) => entry.purpose === purpose)) return false;
-    return state.entries.some((entry) => entry.purpose === purpose);
+    return state.entries.some(
+      (entry) =>
+        entry.purpose === purpose &&
+        (subject === undefined || entry.subject === subject || entry.subject === 'both'),
+    );
   }
 
   /**
@@ -180,6 +209,51 @@ export class ConsentManager {
   consentedToTopology(clientId: string, topologyId: string): boolean {
     if (topologyId === 'middleman') return this.verify(clientId, 'worker-review');
     return this.verify(clientId, 'ai-conversation');
+  }
+
+  /**
+   * The consent gate of the family channel (M4).
+   *
+   * eth-minors: 「监护人可见范围需事先与儿童和监护人三方明确」.
+   * A minor needs *two* consents to start a family channel:
+   *
+   *   - the guardian's consent, and
+   *   - the client's own consent — the child's own secret may be kept,
+   *     and a relative's consent is never a substitute for it.
+   *
+   * An adult client needs their own consent only.
+   */
+  consentedToFamilyChannel(
+    clientId: string,
+    options: { minor: boolean },
+  ): { ok: boolean; missing: string[] } {
+    const missing: string[] = [];
+    if (!this.verify(clientId, 'family-involvement', 'client')) {
+      missing.push('案主本人同意');
+    }
+    if (options.minor && !this.verify(clientId, 'family-involvement', 'guardian')) {
+      missing.push('监护人同意');
+    }
+    return { ok: missing.length === 0, missing };
+  }
+
+  /**
+   * The disclosure whitelist of the family channel (M4).
+   *
+   * It comes from the `family-involvement` consent — but only from the
+   * consent the *client* gave: a guardian's consent allows a relative to
+   * take part in the session, it does not authorise the disclosure of the
+   * client's private information.
+   *
+   * `undefined` means "no itemised whitelist was agreed" — the session-level
+   * fields are then visible, the sensitive ones never.
+   */
+  disclosurePaths(clientId: string): string[] | undefined {
+    const state = this.state(clientId);
+    const paths = state.entries
+      .filter((entry) => entry.purpose === 'family-involvement' && entry.subject !== 'guardian')
+      .flatMap((entry) => parseDisclosureScope(entry.scope) ?? []);
+    return paths.length > 0 ? [...new Set(paths)] : undefined;
   }
 
   /** Persist the consent state. */

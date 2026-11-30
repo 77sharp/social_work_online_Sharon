@@ -29,14 +29,21 @@ import {
   type Extractor,
   type RiskSignal,
   type RiskVerdict,
+  type SpeakerRole,
   type Utterance,
 } from './understanding/index.js';
 
 export type { RiskSignal } from './understanding/types.js';
 
-/** One turn of the dialogue. */
+/**
+ * One turn of the dialogue.
+ *
+ * M4 adds two speakers: `family` (a relative in the family channel) and
+ * `avatar` (the virtual peer). They are ordinary participants of the
+ * conversation — see `SpeakerRole` in the understanding layer.
+ */
 export interface DialogueTurn {
-  role: 'client' | 'worker';
+  role: SpeakerRole;
   text: string;
 }
 
@@ -137,7 +144,8 @@ export function toSchemaPatches(
 /**
  * Produce the schema patches for one dialogue turn.
  *
- * Only client turns carry information; worker turns are ignored.
+ * Only client turns carry facts; worker turns are ignored entirely, and
+ * family/avatar turns contribute risk leads only (see `updateTurn`).
  */
 export async function update(
   turn: DialogueTurn,
@@ -154,13 +162,30 @@ export async function update(
  *   1. the LLM extractor reads the dialogue (primary understanding path);
  *   2. the sentinel scans the same text (permanent safety net);
  *   3. the dual insurance arbitrates — either detector may raise a crisis.
+ *
+ * M4 — who is allowed to write into the client record:
+ *
+ *   `client`  the client speaks in their own words → facts may be written,
+ *             `source: 'client'`.
+ *   `family`  a relative speaks → the words are *not* the client's words.
+ *             Nothing is written into the factual fields; only the risk
+ *             branch may be touched, and then as `source: 'inferred'` with
+ *             the speaker marked in the value (a relative's report of
+ *             「他说不想活了」 is a lead, not a self-report).
+ *   `avatar`  the virtual peer speaks → it has no access to the client's
+ *             dossier at all; nothing is written.
+ *
+ * The *risk* path is different: every non-worker turn is scanned, no matter
+ * who speaks. A relative saying 「我不想活了」 is a crisis signal exactly like
+ * the client saying it (grp-dynamics: 群聊中任一成员的危机信号仍按 05-ethics
+ * 强制升级).
  */
 export async function updateTurn(
   turn: DialogueTurn,
   schema: ClientSchema,
   options: UpdateOptions = {},
 ): Promise<UpdateResult> {
-  if (turn.role !== 'client') {
+  if (turn.role === 'worker') {
     const empty: DualRiskInput = { turns: [], llmRisk: null, degraded: false };
     return {
       patches: [],
@@ -194,7 +219,10 @@ export async function updateTurn(
   });
 
   const extraction = outcome.extraction;
-  const patches = extraction ? toSchemaPatches(extraction, schema) : [];
+  // Only the client's own words may write factual fields. A relative or the
+  // virtual peer may contribute *risk leads* (see below) but never facts.
+  const isClientTurn = turn.role === 'client';
+  const patches = isClientTurn && extraction ? toSchemaPatches(extraction, schema) : [];
 
   // The dual insurance: the LLM judgement and the sentinel are independent.
   const verdict = arbitrateRisk({
@@ -209,12 +237,18 @@ export async function updateTurn(
     if (existing?.status !== 'confirmed') {
       const terms = [...new Set(verdict.signals.flatMap((signal) => signal.matchedTerms))];
       const evidence = verdict.signals.map((signal) => signal.evidence);
+      const core =
+        terms.length > 0 ? terms.join('、') : (verdict.signals[0]?.rationale ?? '本轮命中风险');
+      // A lead reported by somebody else is never recorded as a self-report.
+      const speakerNote =
+        turn.role === 'family' ? '[家属转述] ' : turn.role === 'avatar' ? '[同伴提及] ' : '';
       patches.push({
         path: 'risk.self-harm',
-        value: terms.length > 0 ? terms.join('、') : verdict.signals[0]?.rationale ?? '本轮命中风险',
+        value: `${speakerNote}${core}`,
         status: EXTRACTED_STATUS,
-        source: 'client',
-        confidence: 1,
+        source: isClientTurn ? 'client' : 'inferred',
+        // Inferred values must stay below the 0.8 ceiling (schema red line).
+        confidence: isClientTurn ? 1 : 0.75,
         evidence,
       });
     }

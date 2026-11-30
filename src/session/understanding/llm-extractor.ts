@@ -37,6 +37,20 @@ import { EXTRACTION_TIMEOUT_MS } from './dual-risk.js';
 /** How many turns are sent to the model. */
 export const EXTRACTION_WINDOW = 6;
 
+/**
+ * The display label of each speaker role (M4).
+ *
+ * The family member and the virtual peer are separate speakers — the model
+ * must be able to tell them apart, otherwise it cannot judge whose words
+ * carry a risk signal.
+ */
+export const ROLE_LABELS: Record<string, string> = {
+  client: '案主',
+  family: '家属',
+  avatar: '虚拟同伴',
+  worker: '社工',
+};
+
 /** Confidence below this value lands the value in the `uncertain` state. */
 export const CONFIDENCE_THRESHOLD = 0.8;
 
@@ -201,7 +215,7 @@ export class LlmExtractor implements Extractor {
       input.schemaSummary || '（暂无）',
       '',
       '## 最近对话',
-      ...turns.map((turn) => `${turn.role === 'client' ? '案主' : '社工'}：${turn.text}`),
+      ...turns.map((turn) => `${ROLE_LABELS[turn.role] ?? '案主'}：${turn.text}`),
     ].join('\n');
 
     let raw: string;

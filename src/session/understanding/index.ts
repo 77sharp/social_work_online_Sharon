@@ -55,5 +55,6 @@ export type {
   RiskLevel,
   RiskSignal,
   RiskSource,
+  SpeakerRole,
   Utterance,
 } from './types.js';

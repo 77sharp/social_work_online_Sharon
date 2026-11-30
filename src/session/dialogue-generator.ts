@@ -62,8 +62,21 @@ export interface CandidateMessage {
       /** M3: the audit trail of the understanding layer. */
       understandingEvents?: { type: string; at: string; detail: string }[];
     };
-    audience: 'client' | 'supervisor' | 'group';
+    /**
+     * Who the message is addressed to.
+     *
+     * M4: `family` marks a message that is written for the relatives —
+     * it must carry `disclosedPaths` and it is subject to the disclosure
+     * whitelist of `topologies/visibility.ts` before it may be sent.
+     */
+    audience: 'client' | 'supervisor' | 'group' | 'family';
     crisis: boolean;
+    /**
+     * M4: the schema paths a message addressed to somebody else discloses.
+     * For `audience: 'family'` this list is checked against the whitelist —
+     * a path outside the whitelist blocks the delivery in code.
+     */
+    disclosedPaths?: string[];
   };
 }
 
@@ -143,6 +156,13 @@ export class DialogueGenerator {
 
   /**
    * Process one dialogue turn and produce the candidate reply.
+   *
+   * M4 — who is the current turn: the newest turn of a *participant*. A
+   * relative speaking in the family channel and the virtual peer speaking
+   * in the peer-avatar topology are ordinary participants: the newest of
+   * them is the turn that is understood, and the dual insurance runs on it
+   * exactly as it runs on the client. The social worker's own turns are not
+   * scanned — the worker is not the risk carrier here.
    */
   async generate(
     schema: ClientSchema,
@@ -153,15 +173,25 @@ export class DialogueGenerator {
     const lastClient = [...dialogueHistory].reverse().find((turn) => turn.role === 'client');
     const turnText = lastClient?.text ?? '';
 
+    // The index of the newest participant turn (client, family or avatar).
+    let currentIndex = -1;
+    for (let index = dialogueHistory.length - 1; index >= 0; index -= 1) {
+      if (dialogueHistory[index]?.role !== 'worker') {
+        currentIndex = index;
+        break;
+      }
+    }
+    const currentTurn = currentIndex >= 0 ? dialogueHistory[currentIndex] : undefined;
+
     // 1) understanding layer — LLM extraction plus the sentinel, arbitrated
     //    by the dual insurance. The arbitration decides whether this turn is
     //    a crisis turn; the LLM is never asked to make that call alone.
-    const understanding = lastClient
-      ? await updateTurn(lastClient, schema, {
+    const understanding = currentTurn
+      ? await updateTurn(currentTurn, schema, {
           ...(options.extractor ?? this.extractor
             ? { extractor: options.extractor ?? this.extractor }
             : {}),
-          history: dialogueHistory.slice(0, -1),
+          history: dialogueHistory.slice(0, currentIndex),
         })
       : null;
     const patches = understanding?.patches ?? [];
